@@ -1,6 +1,7 @@
 import type { CopyStrategy } from './CopyStrategy';
 import { StylesCopyStrategy } from './StylesCopyStrategy';
 import { ClassesCopyStrategy } from './ClassesCopyStrategy';
+import { TextCopyStrategy } from './TextCopyStrategy';
 
 export class CopyStrategyRegistry {
   private readonly map = new Map<string, CopyStrategy>();
@@ -22,5 +23,6 @@ export class CopyStrategyRegistry {
 export function createCopyRegistry(): CopyStrategyRegistry {
   return new CopyStrategyRegistry()
     .register(new StylesCopyStrategy())
-    .register(new ClassesCopyStrategy());
+    .register(new ClassesCopyStrategy())
+    .register(new TextCopyStrategy());
 }

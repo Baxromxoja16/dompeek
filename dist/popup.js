@@ -116,6 +116,18 @@
     }
   };
 
+  // src/copy/TextCopyStrategy.ts
+  var TextCopyStrategy = class {
+    constructor() {
+      this.id = "text";
+      this.label = "Text Content";
+      this.description = "element text";
+    }
+    buildText(info) {
+      return info.textContent || "(no text)";
+    }
+  };
+
   // src/copy/CopyStrategyRegistry.ts
   var CopyStrategyRegistry = class {
     constructor() {
@@ -133,7 +145,7 @@
     }
   };
   function createCopyRegistry() {
-    return new CopyStrategyRegistry().register(new StylesCopyStrategy()).register(new ClassesCopyStrategy());
+    return new CopyStrategyRegistry().register(new StylesCopyStrategy()).register(new ClassesCopyStrategy()).register(new TextCopyStrategy());
   }
 
   // src/popup/popup.ts

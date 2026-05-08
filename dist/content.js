@@ -38,6 +38,7 @@
     get(el) {
       const rect = el.getBoundingClientRect();
       const cs = window.getComputedStyle(el);
+      const text = el.textContent?.trim() || "";
       return {
         tagName: el.tagName.toLowerCase(),
         id: el.id,
@@ -47,7 +48,8 @@
         color: cs.color,
         backgroundColor: cs.backgroundColor,
         fontFamily: cs.fontFamily,
-        fontSize: cs.fontSize
+        fontSize: cs.fontSize,
+        textContent: text.substring(0, 200)
       };
     }
   };
@@ -241,6 +243,130 @@
     }
   };
 
+  // src/context-menu/ContextMenuManager.ts
+  var CONTEXT_MENU_HOST_ID = "__dom-inspector-context-menu-host__";
+  var CONTEXT_MENU_CSS = `
+  .menu {
+    position: fixed;
+    display: none;
+    background: #1a1b26;
+    border: 1px solid #3b4261;
+    border-radius: 6px;
+    padding: 4px 0;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    min-width: 160px;
+    z-index: 10000;
+    box-sizing: border-box;
+  }
+  .menu.on { display: block; }
+
+  .menu-item {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.15s;
+  }
+  .menu-item:hover {
+    background-color: #2d2e3b;
+  }
+
+  .menu-item-label {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 12px;
+    color: #c0caf5;
+    font-weight: 500;
+  }
+
+  .menu-item-desc {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 10px;
+    color: #7f8da8;
+    margin-top: 2px;
+  }
+`;
+  var ContextMenuManager = class {
+    constructor() {
+      this.host = null;
+      this.el = null;
+      this.callbacks = /* @__PURE__ */ new Map();
+    }
+    build() {
+      document.getElementById(CONTEXT_MENU_HOST_ID)?.remove();
+      this.host = document.createElement("div");
+      this.host.id = CONTEXT_MENU_HOST_ID;
+      this.host.style.cssText = [
+        "position:fixed",
+        "top:0",
+        "left:0",
+        "width:0",
+        "height:0",
+        "z-index:2147483646",
+        "pointer-events:none",
+        "overflow:visible"
+      ].join(";");
+      const shadow = this.host.attachShadow({ mode: "closed" });
+      const style = document.createElement("style");
+      style.textContent = CONTEXT_MENU_CSS;
+      this.el = document.createElement("div");
+      this.el.className = "menu";
+      shadow.appendChild(style);
+      shadow.appendChild(this.el);
+      document.documentElement.appendChild(this.host);
+    }
+    show(strategies, x, y, onSelect) {
+      if (!this.el) return;
+      this.el.innerHTML = strategies.map((s) => {
+        const id = `item-${s.id}`;
+        this.callbacks.set(id, () => onSelect(s.id));
+        return `
+          <div class="menu-item" data-id="${id}">
+            <div class="menu-item-label">${s.label}</div>
+            <div class="menu-item-desc">${s.description}</div>
+          </div>
+        `;
+      }).join("");
+      this.el.classList.add("on");
+      const items = this.el.querySelectorAll(".menu-item");
+      items.forEach((item) => {
+        item.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const id = item.getAttribute("data-id");
+          if (id && this.callbacks.has(id)) {
+            this.callbacks.get(id)?.();
+          }
+          this.hide();
+        });
+      });
+      this.positionMenu(x, y);
+    }
+    positionMenu(x, y) {
+      if (!this.el) return;
+      const rect = this.el.getBoundingClientRect();
+      const vpW = window.innerWidth;
+      const vpH = window.innerHeight;
+      let left = x;
+      let top = y;
+      if (left + rect.width > vpW - 8) {
+        left = x - rect.width;
+      }
+      if (top + rect.height > vpH - 8) {
+        top = y - rect.height;
+      }
+      this.el.style.left = `${Math.max(8, left)}px`;
+      this.el.style.top = `${Math.max(8, top)}px`;
+    }
+    hide() {
+      this.el?.classList.remove("on");
+      this.callbacks.clear();
+    }
+    isOwnNode(target) {
+      if (!(target instanceof HTMLElement)) return false;
+      return target === this.host || !!this.host?.contains(target);
+    }
+  };
+
   // src/settings/SettingsManager.ts
   var STORAGE_KEY = "domInspectorSettings";
   var defaultSettings = {
@@ -357,6 +483,18 @@
     }
   };
 
+  // src/copy/TextCopyStrategy.ts
+  var TextCopyStrategy = class {
+    constructor() {
+      this.id = "text";
+      this.label = "Text Content";
+      this.description = "element text";
+    }
+    buildText(info) {
+      return info.textContent || "(no text)";
+    }
+  };
+
   // src/copy/CopyStrategyRegistry.ts
   var CopyStrategyRegistry = class {
     constructor() {
@@ -374,7 +512,7 @@
     }
   };
   function createCopyRegistry() {
-    return new CopyStrategyRegistry().register(new StylesCopyStrategy()).register(new ClassesCopyStrategy());
+    return new CopyStrategyRegistry().register(new StylesCopyStrategy()).register(new ClassesCopyStrategy()).register(new TextCopyStrategy());
   }
 
   // src/DOMInspector.ts
@@ -382,9 +520,10 @@
     constructor() {
       this.currentCopyText = "";
       this.onMouseOver = (e) => {
+        console.log("Mouse over:", e.target);
         if (!this.settings.get().enabled || !this.isActivationKeyHeld(e)) return;
         const target = e.target;
-        if (!(target instanceof HTMLElement) || this.tooltip.isOwnNode(target)) return;
+        if (!(target instanceof HTMLElement) || this.tooltip.isOwnNode(target) || this.contextMenu.isOwnNode(target)) return;
         if (this.highlighter.current === target) return;
         const info = this.infoProvider.get(target);
         const { copyMode } = this.settings.get();
@@ -394,9 +533,9 @@
         this.tooltip.show(info, e.clientX, e.clientY);
       };
       this.onMouseOut = (e) => {
-        if (this.tooltip.isOwnNode(e.target)) return;
+        if (this.tooltip.isOwnNode(e.target) || this.contextMenu.isOwnNode(e.target)) return;
         const next = e.relatedTarget;
-        if (next instanceof HTMLElement && !this.tooltip.isOwnNode(next)) return;
+        if (next instanceof HTMLElement && !this.tooltip.isOwnNode(next) && !this.contextMenu.isOwnNode(next)) return;
         this.highlighter.clear();
         this.tooltip.hide();
       };
@@ -413,39 +552,69 @@
         }
       };
       this.onMouseClick = (e) => {
-        if (!this.isActivationKeyHeld(e) || this.tooltip.isOwnNode(e.target)) return;
+        if (!this.isActivationKeyHeld(e) || this.tooltip.isOwnNode(e.target) || this.contextMenu.isOwnNode(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         navigator.clipboard.writeText(this.currentCopyText);
         this.tooltip.showCopyFeedback();
       };
+      this.onContextMenu = (e) => {
+        if (!this.settings.get().enabled || !this.isActivationKeyHeld(e)) return;
+        if (this.contextMenu.isOwnNode(e.target)) return;
+        const target = e.target;
+        if (!(target instanceof HTMLElement)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const strategies = this.copyRegistry.getAll();
+        this.contextMenu.show(strategies, e.clientX, e.clientY, (strategyId) => {
+          const strategy = this.copyRegistry.get(strategyId);
+          const info = this.infoProvider.get(target);
+          const text = strategy.buildText(info);
+          console.log(`Copying with strategy "${strategy.label}":`, text);
+          console.log("Element info:", info);
+          navigator.clipboard.writeText(text);
+          this.tooltip.showCopyFeedback();
+        });
+      };
+      this.onDocumentClick = (e) => {
+        if (!this.contextMenu.isOwnNode(e.target)) {
+          this.contextMenu.hide();
+        }
+      };
       this.onKeyUp = (e) => {
         if (e.key === this.settings.get().activationKey) {
           this.highlighter.clear();
           this.tooltip.hide();
+          this.contextMenu.hide();
         }
       };
       this.settings = new SettingsManager();
       this.infoProvider = new ElementInfoProvider();
       this.highlighter = new Highlighter(this.settings);
       this.tooltip = new TooltipManager(new TooltipRenderer(), new TooltipPositioner());
+      this.contextMenu = new ContextMenuManager();
       this.copyRegistry = createCopyRegistry();
     }
     async boot() {
       await this.settings.load();
       this.settings.startSync();
       this.tooltip.build();
+      this.contextMenu.build();
       this.settings.onChange((s) => this.onSettingsChange(s));
+      console.log("DOM Inspector initialized with settings:", this.settings.get());
       document.addEventListener("mouseover", this.onMouseOver, true);
       document.addEventListener("mouseout", this.onMouseOut, true);
       document.addEventListener("mousemove", this.onMouseMove, true);
       document.addEventListener("click", this.onMouseClick, true);
+      document.addEventListener("contextmenu", this.onContextMenu, true);
       document.addEventListener("keyup", this.onKeyUp, true);
+      document.addEventListener("click", this.onDocumentClick, true);
     }
     onSettingsChange(s) {
       if (!s.enabled) {
         this.highlighter.clear();
         this.tooltip.hide();
+        this.contextMenu.hide();
         return;
       }
       const highlighted = this.highlighter.current;

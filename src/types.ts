@@ -8,9 +8,10 @@ export interface ElementInfo {
   backgroundColor: string;
   fontFamily: string;
   fontSize: string;
+  textContent: string;
 }
 
-export type CopyMode = 'styles' | 'classes';
+export type CopyMode = 'styles' | 'classes' | 'text';
 
 export interface InspectorSettings {
   outlineColor: string;
