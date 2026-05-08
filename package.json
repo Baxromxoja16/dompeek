@@ -1,0 +1,16 @@
+{
+  "name": "dom-inspector",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/content.ts --bundle --outfile=dist/content.js && esbuild src/popup/popup.ts --bundle --outfile=dist/popup.js && copy manifest.json dist\\ && copy popup.html dist\\",
+    "watch": "esbuild src/content.ts --bundle --outfile=dist/content.js --watch",
+    "dev": "web-ext run --target=chromium --source-dir=dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "typescript": "^5.4.0",
+    "web-ext": "^10.1.0"
+  }
+}
